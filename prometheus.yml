@@ -1,0 +1,32 @@
+# prometheus.yml
+# ============================================================
+# Kubernetes Observability Platform
+# Prometheus Helm Values — Custom Configuration
+#
+# Copyright (c) 2025 Kubernetes Observability Platform
+# ============================================================
+
+server:
+  persistentVolume:
+    enabled: false
+
+alertmanager:
+  persistentVolume:
+    enabled: false
+
+# Reference the alerting rules ConfigMap deployed via alerting-rules.yml.
+# Apply the ConfigMap first:
+#   kubectl apply -f alerting-rules.yml
+#
+# Then install/upgrade Prometheus:
+#   helm install -f prometheus.yml prometheus prometheus-community/prometheus
+#
+serverFiles:
+  alerting_rules.yml: {}
+
+extraConfigmapMounts:
+  - name: alerting-rules
+    mountPath: /etc/prometheus/alerting_rules.yml
+    subPath: alerting_rules.yml
+    configMap: prometheus-alerting-rules
+    readOnly: true

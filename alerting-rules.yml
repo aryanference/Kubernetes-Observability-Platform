@@ -1,0 +1,285 @@
+# alerting-rules.yml
+# ============================================================
+# Kubernetes Observability Platform
+# Production-Grade Prometheus Alerting Rules
+#
+# Apply with: kubectl apply -f alerting-rules.yml
+# Copyright (c) 2025 Kubernetes Observability Platform
+# ============================================================
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-alerting-rules
+  namespace: default
+  labels:
+    app: prometheus
+    component: alerting-rules
+    managed-by: kubernetes-observability-platform
+data:
+  alerting_rules.yml: |
+    groups:
+
+      # --------------------------------------------------------
+      # Node-Level Alerts
+      # --------------------------------------------------------
+      - name: node.alerts
+        rules:
+
+          - alert: NodeDown
+            expr: up{job="kubernetes-nodes"} == 0
+            for: 2m
+            labels:
+              severity: critical
+              team: sre
+            annotations:
+              summary: "Node {{ $labels.instance }} is unreachable"
+              description: >
+                Node {{ $labels.instance }} has been unreachable for more than
+                2 minutes. Immediate investigation required.
+              runbook: "https://runbooks.example.com/node-down"
+
+          - alert: NodeHighCPUUsage
+            expr: |
+              100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+            for: 5m
+            labels:
+              severity: warning
+              team: sre
+            annotations:
+              summary: "High CPU usage on node {{ $labels.instance }}"
+              description: >
+                CPU usage on node {{ $labels.instance }} has exceeded 85%
+                for the past 5 minutes. Current value: {{ $value | printf "%.1f" }}%.
+              runbook: "https://runbooks.example.com/node-high-cpu"
+
+          - alert: NodeHighMemoryUsage
+            expr: |
+              (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 90
+            for: 5m
+            labels:
+              severity: warning
+              team: sre
+            annotations:
+              summary: "High memory usage on node {{ $labels.instance }}"
+              description: >
+                Memory usage on node {{ $labels.instance }} has exceeded 90%
+                for the past 5 minutes. Current value: {{ $value | printf "%.1f" }}%.
+              runbook: "https://runbooks.example.com/node-high-memory"
+
+          - alert: NodeDiskPressure
+            expr: |
+              (node_filesystem_size_bytes{fstype!="tmpfs"} - node_filesystem_free_bytes{fstype!="tmpfs"})
+              / node_filesystem_size_bytes{fstype!="tmpfs"} * 100 > 85
+            for: 5m
+            labels:
+              severity: warning
+              team: sre
+            annotations:
+              summary: "Disk pressure on node {{ $labels.instance }}"
+              description: >
+                Disk usage on {{ $labels.instance }} (mountpoint: {{ $labels.mountpoint }})
+                has exceeded 85%. Current value: {{ $value | printf "%.1f" }}%.
+              runbook: "https://runbooks.example.com/node-disk-pressure"
+
+          - alert: NodeNotReady
+            expr: kube_node_status_condition{condition="Ready",status="true"} == 0
+            for: 3m
+            labels:
+              severity: critical
+              team: sre
+            annotations:
+              summary: "Kubernetes node {{ $labels.node }} is NotReady"
+              description: >
+                Node {{ $labels.node }} has been in a NotReady state for more
+                than 3 minutes. This impacts workload scheduling.
+              runbook: "https://runbooks.example.com/node-not-ready"
+
+      # --------------------------------------------------------
+      # Pod-Level Alerts
+      # --------------------------------------------------------
+      - name: pod.alerts
+        rules:
+
+          - alert: PodCrashLooping
+            expr: rate(kube_pod_container_status_restarts_total[15m]) * 60 * 15 > 3
+            for: 5m
+            labels:
+              severity: critical
+              team: sre
+            annotations:
+              summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} is crash looping"
+              description: >
+                Container {{ $labels.container }} in pod {{ $labels.pod }}
+                (namespace: {{ $labels.namespace }}) has restarted more than
+                3 times in the last 15 minutes.
+              runbook: "https://runbooks.example.com/pod-crash-loop"
+
+          - alert: PodNotReady
+            expr: |
+              kube_pod_status_ready{condition="true"} == 0
+              unless on(pod, namespace)
+              kube_pod_status_phase{phase=~"Succeeded|Failed"} > 0
+            for: 5m
+            labels:
+              severity: warning
+              team: sre
+            annotations:
+              summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} is not ready"
+              description: >
+                Pod {{ $labels.pod }} in namespace {{ $labels.namespace }} has
+                been in a non-ready state for more than 5 minutes.
+              runbook: "https://runbooks.example.com/pod-not-ready"
+
+          - alert: PodOOMKilled
+            expr: |
+              kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1
+            for: 0m
+            labels:
+              severity: critical
+              team: sre
+            annotations:
+              summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} was OOM killed"
+              description: >
+                Container {{ $labels.container }} in pod {{ $labels.pod }}
+                (namespace: {{ $labels.namespace }}) was terminated due to
+                an out-of-memory condition.
+              runbook: "https://runbooks.example.com/pod-oom-killed"
+
+          - alert: PodPendingTooLong
+            expr: kube_pod_status_phase{phase="Pending"} == 1
+            for: 10m
+            labels:
+              severity: warning
+              team: sre
+            annotations:
+              summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} stuck in Pending"
+              description: >
+                Pod {{ $labels.pod }} in namespace {{ $labels.namespace }} has
+                been stuck in Pending state for more than 10 minutes. This may
+                indicate insufficient cluster resources or a scheduling issue.
+              runbook: "https://runbooks.example.com/pod-pending"
+
+          - alert: ContainerHighCPUThrottling
+            expr: |
+              rate(container_cpu_cfs_throttled_seconds_total[5m])
+              / rate(container_cpu_cfs_periods_total[5m]) > 0.8
+            for: 5m
+            labels:
+              severity: warning
+              team: sre
+            annotations:
+              summary: "Container {{ $labels.container }} is CPU throttled"
+              description: >
+                Container {{ $labels.container }} in pod {{ $labels.pod }}
+                is throttled more than 80% of the time. Consider increasing
+                CPU limits.
+              runbook: "https://runbooks.example.com/cpu-throttling"
+
+      # --------------------------------------------------------
+      # Cluster-Level Alerts
+      # --------------------------------------------------------
+      - name: cluster.alerts
+        rules:
+
+          - alert: KubeAPIServerDown
+            expr: absent(up{job="kubernetes-apiservers"} == 1)
+            for: 2m
+            labels:
+              severity: critical
+              team: sre
+            annotations:
+              summary: "Kubernetes API server is unreachable"
+              description: >
+                The Kubernetes API server has been unreachable for more than
+                2 minutes. All cluster operations are impacted.
+              runbook: "https://runbooks.example.com/kube-api-down"
+
+          - alert: PersistentVolumeClaimPending
+            expr: kube_persistentvolumeclaim_status_phase{phase="Pending"} == 1
+            for: 10m
+            labels:
+              severity: warning
+              team: sre
+            annotations:
+              summary: "PVC {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is pending"
+              description: >
+                PersistentVolumeClaim {{ $labels.persistentvolumeclaim }} in
+                namespace {{ $labels.namespace }} has been in Pending state
+                for more than 10 minutes. No backing PV is available.
+              runbook: "https://runbooks.example.com/pvc-pending"
+
+          - alert: KubeSchedulerDown
+            expr: absent(up{job="kube-scheduler"} == 1)
+            for: 5m
+            labels:
+              severity: critical
+              team: sre
+            annotations:
+              summary: "Kubernetes scheduler is down"
+              description: >
+                The Kubernetes scheduler has been unreachable for more than
+                5 minutes. New pods will not be scheduled.
+              runbook: "https://runbooks.example.com/kube-scheduler-down"
+
+          - alert: KubeControllerManagerDown
+            expr: absent(up{job="kube-controller-manager"} == 1)
+            for: 5m
+            labels:
+              severity: critical
+              team: sre
+            annotations:
+              summary: "Kubernetes Controller Manager is down"
+              description: >
+                The Kubernetes Controller Manager has been unreachable for
+                more than 5 minutes. Replication controllers, deployments,
+                and other controllers are affected.
+              runbook: "https://runbooks.example.com/kube-cm-down"
+
+          - alert: DeploymentReplicasMismatch
+            expr: |
+              kube_deployment_spec_replicas != kube_deployment_status_available_replicas
+            for: 10m
+            labels:
+              severity: warning
+              team: sre
+            annotations:
+              summary: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }} replica mismatch"
+              description: >
+                Deployment {{ $labels.deployment }} in namespace
+                {{ $labels.namespace }} has a replica mismatch for more than
+                10 minutes. Desired: {{ $labels.spec_replicas }},
+                Available: {{ $labels.available_replicas }}.
+              runbook: "https://runbooks.example.com/deployment-replica-mismatch"
+
+      # --------------------------------------------------------
+      # Prometheus Self-Monitoring Alerts
+      # --------------------------------------------------------
+      - name: prometheus.alerts
+        rules:
+
+          - alert: PrometheusTargetMissing
+            expr: up == 0
+            for: 5m
+            labels:
+              severity: warning
+              team: sre
+            annotations:
+              summary: "Prometheus target missing: {{ $labels.instance }}"
+              description: >
+                Prometheus scrape target {{ $labels.instance }} (job:
+                {{ $labels.job }}) has been down for more than 5 minutes.
+              runbook: "https://runbooks.example.com/prometheus-target-missing"
+
+          - alert: PrometheusConfigReloadFailed
+            expr: prometheus_config_last_reload_successful != 1
+            for: 5m
+            labels:
+              severity: critical
+              team: sre
+            annotations:
+              summary: "Prometheus configuration reload failed"
+              description: >
+                Prometheus failed to reload its configuration. The last
+                successful reload timestamp is: {{ $labels.last_reload_success }}.
+              runbook: "https://runbooks.example.com/prometheus-config-reload"
